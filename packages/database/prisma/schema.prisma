@@ -1,0 +1,707 @@
+// Aşçısından Database Schema
+// A meal ordering platform connecting customers with home cooks
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum UserRole {
+  CUSTOMER
+  COOK
+  COURIER
+  COOK_AND_COURIER
+  ADMIN
+}
+
+enum UserStatus {
+  PENDING
+  ACTIVE
+  BLOCKED
+  SUSPENDED
+}
+
+enum OrderStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PREPARING
+  READY_FOR_PICKUP
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum DeliveryType {
+  NO_DELIVERY
+  COOK_DELIVERY
+  COURIER_DELIVERY
+}
+
+enum PaymentMethod {
+  CREDIT_CARD
+  DEBIT_CARD
+  ONLINE_PAYMENT
+  CASH
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum DeliveryBidStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+}
+
+enum MediaCategory {
+  PROFILE
+  BIOGRAPHY
+  KITCHEN
+  MENU_ITEM
+  CERTIFICATE
+  LICENSE
+}
+
+enum Language {
+  TR
+  EN
+}
+
+// ============================================
+// USER & AUTHENTICATION
+// ============================================
+
+model User {
+  id                String      @id @default(cuid())
+  email             String      @unique
+  passwordHash      String
+  role              UserRole
+  status            UserStatus  @default(PENDING)
+  preferredLanguage Language    @default(TR)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  // Relations
+  customer          Customer?
+  merchant          Merchant?
+  addresses         Address[]
+  notifications     Notification[]
+  sessions          Session[]
+
+  @@index([email])
+  @@index([role])
+  @@index([status])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  token        String   @unique
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+}
+
+// ============================================
+// CUSTOMER
+// ============================================
+
+model Customer {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  firstName   String
+  lastName    String
+  phone       String?
+  avatarUrl   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orders      Order[]
+  ratings     Rating[]
+  favorites   FavoriteCook[]
+
+  @@index([userId])
+}
+
+model FavoriteCook {
+  id          String   @id @default(cuid())
+  customerId  String
+  cookId      String
+  createdAt   DateTime @default(now())
+
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  cook        Cook     @relation(fields: [cookId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, cookId])
+}
+
+// ============================================
+// MERCHANT (COOK & COURIER)
+// ============================================
+
+model Merchant {
+  id                String      @id @default(cuid())
+  userId            String      @unique
+  firstName         String
+  lastName          String
+  phone             String?
+  biography         String?     @db.Text // 10-2000 words
+  profilePictureUrl String?
+
+  // Documents
+  drivingLicenseUrl String?
+
+  // Tax Information (Vergi Levhası)
+  companyName       String?     // Firma ismi
+  taxOffice         String?     // Vergi dairesi
+  taxNumber         String?     // Vergi numarası
+
+  isApproved        Boolean     @default(false)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  // Relations
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cook              Cook?
+  courier           Courier?
+  certificates      Certificate[]
+  media             Media[]
+
+  @@index([userId])
+  @@index([isApproved])
+}
+
+model Certificate {
+  id          String   @id @default(cuid())
+  merchantId  String
+  name        String
+  description String?
+  fileUrl     String
+  createdAt   DateTime @default(now())
+
+  merchant    Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  @@index([merchantId])
+}
+
+// ============================================
+// COOK
+// ============================================
+
+model Cook {
+  id              String    @id @default(cuid())
+  merchantId      String    @unique
+  specialty       String?   // E.g., "Turkish Cuisine", "Vegan", etc.
+  avgRating       Float     @default(0)
+  totalRatings    Int       @default(0)
+  isAvailable     Boolean   @default(true)
+  canDeliver      Boolean   @default(false)
+  deliveryRadius  Float?    // in kilometers
+
+  // Location for proximity search
+  latitude        Float?
+  longitude       Float?
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Relations
+  merchant        Merchant  @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  menus           Menu[]
+  menuItems       MenuItem[]
+  orders          Order[]
+  ratings         Rating[]
+  kitchenMedia    KitchenMedia[]
+  favoriteBy      FavoriteCook[]
+  workingHours    WorkingHours[]
+
+  @@index([merchantId])
+  @@index([latitude, longitude])
+  @@index([avgRating])
+  @@index([isAvailable])
+}
+
+model WorkingHours {
+  id          String   @id @default(cuid())
+  cookId      String
+  dayOfWeek   Int      // 0-6 (Sunday-Saturday)
+  openTime    String   // HH:MM format
+  closeTime   String   // HH:MM format
+  isOpen      Boolean  @default(true)
+
+  cook        Cook     @relation(fields: [cookId], references: [id], onDelete: Cascade)
+
+  @@unique([cookId, dayOfWeek])
+}
+
+model KitchenMedia {
+  id          String        @id @default(cuid())
+  cookId      String
+  type        MediaType
+  url         String
+  caption     String?
+  sortOrder   Int           @default(0)
+  createdAt   DateTime      @default(now())
+
+  cook        Cook          @relation(fields: [cookId], references: [id], onDelete: Cascade)
+
+  @@index([cookId])
+}
+
+// ============================================
+// COURIER
+// ============================================
+
+model Courier {
+  id              String    @id @default(cuid())
+  merchantId      String    @unique
+  vehicleType     String?   // bicycle, motorcycle, car
+  isAvailable     Boolean   @default(true)
+  avgRating       Float     @default(0)
+  totalDeliveries Int       @default(0)
+
+  // Current location for tracking
+  currentLat      Float?
+  currentLng      Float?
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Relations
+  merchant        Merchant  @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  deliveryZones   DeliveryZone[]
+  deliveryBids    DeliveryBid[]
+  deliveries      Delivery[]
+
+  @@index([merchantId])
+  @@index([isAvailable])
+}
+
+model DeliveryZone {
+  id          String   @id @default(cuid())
+  courierId   String
+  mahalle     String   // Neighborhood name
+  district    String   // İlçe
+  city        String   // Şehir
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  courier     Courier  @relation(fields: [courierId], references: [id], onDelete: Cascade)
+
+  @@index([courierId])
+  @@index([mahalle])
+  @@index([district])
+}
+
+// ============================================
+// MENU & ITEMS
+// ============================================
+
+model Menu {
+  id          String      @id @default(cuid())
+  cookId      String
+  name        String
+  description String?
+  weekStart   DateTime?   // For weekly menus
+  weekEnd     DateTime?
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  cook        Cook        @relation(fields: [cookId], references: [id], onDelete: Cascade)
+  items       MenuItem[]
+
+  @@index([cookId])
+  @@index([isActive])
+  @@index([weekStart, weekEnd])
+}
+
+model MenuItem {
+  id                String        @id @default(cuid())
+  cookId            String
+  menuId            String?
+  name              String
+  nameTr            String        // Turkish name
+  nameEn            String?       // English name
+  description       String?       @db.Text
+  descriptionTr     String?       @db.Text
+  descriptionEn     String?       @db.Text
+  price             Decimal       @db.Decimal(10, 2)
+  currency          String        @default("TRY")
+  preparationTime   Int?          // in minutes
+  servingSize       String?       // e.g., "2 kişilik"
+  calories          Int?
+  allergens         String[]      // Array of allergen info
+  isVegetarian      Boolean       @default(false)
+  isVegan           Boolean       @default(false)
+  isGlutenFree      Boolean       @default(false)
+  isAvailable       Boolean       @default(true)
+  availableDays     Int[]         // 0-6 for days available
+  maxOrdersPerDay   Int?
+  currentDayOrders  Int           @default(0)
+  sortOrder         Int           @default(0)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  cook              Cook          @relation(fields: [cookId], references: [id], onDelete: Cascade)
+  menu              Menu?         @relation(fields: [menuId], references: [id], onDelete: SetNull)
+  images            MenuItemImage[]
+  videos            MenuItemVideo[]
+  orderItems        OrderItem[]
+
+  @@index([cookId])
+  @@index([menuId])
+  @@index([isAvailable])
+}
+
+model MenuItemImage {
+  id          String   @id @default(cuid())
+  menuItemId  String
+  url         String
+  isPrimary   Boolean  @default(false)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  menuItem    MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@index([menuItemId])
+}
+
+model MenuItemVideo {
+  id          String   @id @default(cuid())
+  menuItemId  String
+  url         String
+  thumbnail   String?
+  duration    Int?     // in seconds
+  caption     String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  menuItem    MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@index([menuItemId])
+}
+
+// ============================================
+// ORDERS
+// ============================================
+
+model Order {
+  id                    String        @id @default(cuid())
+  orderNumber           String        @unique
+  customerId            String
+  cookId                String
+  status                OrderStatus   @default(PENDING)
+  deliveryType          DeliveryType
+
+  // Pricing
+  subtotal              Decimal       @db.Decimal(10, 2)
+  deliveryFee           Decimal       @db.Decimal(10, 2) @default(0)
+  serviceFee            Decimal       @db.Decimal(10, 2) @default(0)
+  discount              Decimal       @db.Decimal(10, 2) @default(0)
+  total                 Decimal       @db.Decimal(10, 2)
+  currency              String        @default("TRY")
+
+  // Timing
+  scheduledDate         DateTime?     // For scheduled orders
+  expectedDeliveryStart DateTime?     // Customer's expected time range
+  expectedDeliveryEnd   DateTime?
+  estimatedReadyTime    DateTime?     // When cook expects food ready
+  actualReadyTime       DateTime?
+  deliveredAt           DateTime?
+
+  // Delivery Address
+  deliveryAddressId     String?
+
+  // Notes
+  customerNotes         String?       @db.Text
+  cookNotes             String?       @db.Text
+
+  // Rejection reason if rejected
+  rejectionReason       String?
+
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  // Relations
+  customer              Customer      @relation(fields: [customerId], references: [id])
+  cook                  Cook          @relation(fields: [cookId], references: [id])
+  deliveryAddress       Address?      @relation(fields: [deliveryAddressId], references: [id])
+  items                 OrderItem[]
+  payment               Payment?
+  delivery              Delivery?
+  deliveryBids          DeliveryBid[]
+  rating                Rating?
+
+  @@index([customerId])
+  @@index([cookId])
+  @@index([status])
+  @@index([orderNumber])
+  @@index([scheduledDate])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id          String   @id @default(cuid())
+  orderId     String
+  menuItemId  String
+  name        String   // Snapshot of item name
+  price       Decimal  @db.Decimal(10, 2)
+  quantity    Int
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem    MenuItem @relation(fields: [menuItemId], references: [id])
+
+  @@index([orderId])
+  @@index([menuItemId])
+}
+
+// ============================================
+// DELIVERY
+// ============================================
+
+model DeliveryBid {
+  id              String            @id @default(cuid())
+  orderId         String
+  courierId       String
+  status          DeliveryBidStatus @default(PENDING)
+  proposedPrice   Decimal           @db.Decimal(10, 2)
+  estimatedTime   Int               // in minutes
+  notes           String?
+  isSubstitute    Boolean           @default(false) // If selected as substitute
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  order           Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courier         Courier           @relation(fields: [courierId], references: [id])
+
+  @@index([orderId])
+  @@index([courierId])
+  @@index([status])
+}
+
+model Delivery {
+  id              String        @id @default(cuid())
+  orderId         String        @unique
+  courierId       String?       // Null if cook delivers
+  deliveredByCook Boolean       @default(false)
+
+  // Status
+  pickedUpAt      DateTime?
+  deliveredAt     DateTime?
+
+  // Tracking
+  trackingUpdates DeliveryTracking[]
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courier         Courier?      @relation(fields: [courierId], references: [id])
+
+  @@index([orderId])
+  @@index([courierId])
+}
+
+model DeliveryTracking {
+  id          String   @id @default(cuid())
+  deliveryId  String
+  latitude    Float
+  longitude   Float
+  timestamp   DateTime @default(now())
+
+  delivery    Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryId])
+  @@index([timestamp])
+}
+
+// ============================================
+// PAYMENT
+// ============================================
+
+model Payment {
+  id              String        @id @default(cuid())
+  orderId         String        @unique
+  method          PaymentMethod
+  status          PaymentStatus @default(PENDING)
+  amount          Decimal       @db.Decimal(10, 2)
+  currency        String        @default("TRY")
+
+  // Payment provider details
+  providerRef     String?       // Reference from payment provider
+  providerData    Json?         // Additional data from provider
+
+  paidAt          DateTime?
+  refundedAt      DateTime?
+  refundAmount    Decimal?      @db.Decimal(10, 2)
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([status])
+}
+
+// ============================================
+// RATINGS & REVIEWS
+// ============================================
+
+model Rating {
+  id          String   @id @default(cuid())
+  orderId     String   @unique
+  customerId  String
+  cookId      String
+  rating      Int      // 1-5
+  review      String?  @db.Text
+  response    String?  @db.Text // Cook's response
+  isPublic    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customer    Customer @relation(fields: [customerId], references: [id])
+  cook        Cook     @relation(fields: [cookId], references: [id])
+
+  @@index([cookId])
+  @@index([customerId])
+  @@index([rating])
+}
+
+// ============================================
+// ADDRESS
+// ============================================
+
+model Address {
+  id            String   @id @default(cuid())
+  userId        String
+  label         String?  // Home, Work, etc.
+  fullAddress   String
+  street        String?
+  buildingNo    String?
+  floor         String?
+  apartmentNo   String?
+  mahalle       String?  // Neighborhood
+  district      String   // İlçe
+  city          String   // Şehir
+  postalCode    String?
+  country       String   @default("Turkey")
+  latitude      Float?
+  longitude     Float?
+  directions    String?  // Additional directions
+  isDefault     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orders        Order[]
+
+  @@index([userId])
+  @@index([latitude, longitude])
+  @@index([mahalle])
+}
+
+// ============================================
+// MEDIA
+// ============================================
+
+model Media {
+  id          String        @id @default(cuid())
+  merchantId  String
+  type        MediaType
+  category    MediaCategory
+  url         String
+  thumbnail   String?
+  caption     String?
+  duration    Int?          // For videos, in seconds
+  sortOrder   Int           @default(0)
+  createdAt   DateTime      @default(now())
+
+  merchant    Merchant      @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  @@index([merchantId])
+  @@index([category])
+}
+
+// ============================================
+// NOTIFICATIONS
+// ============================================
+
+model Notification {
+  id          String   @id @default(cuid())
+  userId      String
+  title       String
+  titleTr     String
+  titleEn     String?
+  message     String   @db.Text
+  messageTr   String   @db.Text
+  messageEn   String?  @db.Text
+  type        String   // order, delivery, promo, system
+  data        Json?    // Additional data like orderId, etc.
+  isRead      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+  @@index([createdAt])
+}
+
+// ============================================
+// ADMIN & SYSTEM
+// ============================================
+
+model SystemSettings {
+  id              String   @id @default(cuid())
+  key             String   @unique
+  value           Json
+  description     String?
+  updatedAt       DateTime @updatedAt
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  userId      String?
+  action      String
+  entityType  String
+  entityId    String?
+  oldValue    Json?
+  newValue    Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([entityType])
+  @@index([createdAt])
+}

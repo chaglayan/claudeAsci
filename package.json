@@ -1,0 +1,25 @@
+{
+  "name": "ascisindan",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Aşçısından - Home Cook Meal Ordering Platform",
+  "scripts": {
+    "dev:customer": "pnpm --filter @ascisindan/customer dev",
+    "dev:merchant": "pnpm --filter @ascisindan/merchant dev",
+    "dev:admin": "pnpm --filter @ascisindan/admin dev",
+    "dev": "pnpm run --parallel dev:customer dev:merchant dev:admin",
+    "build": "pnpm run -r build",
+    "lint": "pnpm run -r lint",
+    "db:generate": "pnpm --filter @ascisindan/database generate",
+    "db:push": "pnpm --filter @ascisindan/database push",
+    "db:migrate": "pnpm --filter @ascisindan/database migrate",
+    "db:studio": "pnpm --filter @ascisindan/database studio"
+  },
+  "keywords": ["food-delivery", "home-cooking", "meal-ordering"],
+  "author": "Aşçısından Team",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=18.0.0",
+    "pnpm": ">=8.0.0"
+  }
+}
